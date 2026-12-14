@@ -83,6 +83,17 @@ def from_w5(tid, mod):
                 notes=[safe_markup(x) for x in getattr(d, 'NOTES', [])] + [safe_markup(x) for x in getattr(d, 'KEYNOTES', [])])
     return out, info
 
+# ---------- zmiany: nowe WT od 1.12.2026 / zmiana prawa po dacie testu (tylko istniejące teksty z danych) ----------
+def change_for(it):
+    if it['wt']:
+        text = it['wt']['text'] if it['wt']['text'] else it['note']
+        return dict(section='law' if it['wt']['kind'] == 'law' else 'wt', kind=it['wt']['kind'], text=text)
+    # uwagi o zmianie prawa zapisane w polu „Uwaga”, nieoznaczone wcześniej
+    n = plain(it['note'])
+    if re.match(r'^(Od|Do) \d+\.\d+\.\d{4} ', n) or 'był zmieniany' in n:
+        return dict(section='law', kind='law', text=it['note'])
+    return None
+
 # ---------- tematy (heurystyka; wpływa tylko na grupowanie) ----------
 TOPICS = [
   ('wt', 'Warunki techniczne'),
@@ -129,6 +140,7 @@ data = dict(generated=None, tests=[], topics=[dict(id=k, name=v) for k, v in TOP
 for tid, kind, mod, short in TESTS:
     qs, info = (from_work if kind == 'work' else from_w5)(tid, mod)
     for it in qs: it['topics'] = topics_for(it)
+    for it in qs: it['change'] = change_for(it)
     data['tests'].append(dict(id=tid, short=short, source=mod, **info, questions=qs))
 import datetime
 data['generated'] = datetime.datetime.now().strftime('%Y-%m-%d %H:%M')

@@ -133,6 +133,8 @@ function home(fromPop) {
      + '<button class="btn blue tile" data-testid="btn-exam" onclick="examMenu()"><span class="ico">⏱️</span>Egzamin</button>'
      + '<button class="btn purple tile" data-testid="btn-flash" onclick="flashMenu()"><span class="ico">🃏</span>Fiszki</button>'
      + '</div>';
+  const chg = ALLQ.filter(q => q.change);
+  h += '<button class="btn news" data-testid="btn-newwt" onclick="newsMode()"><span class="ico">🆕</span> Co nowego od 1.12.2026<small>nowe warunki techniczne i zmiany prawa · ' + chg.length + ' ' + plural(chg.length, 'pytanie', 'pytania', 'pytań') + '</small></button>';
   h += '<div class="card"><h3 style="margin-top:0">Testy z poprzednich lat</h3>';
   for (const t of TESTS) {
     const p = progressFor(t.questions.map(q => q.id));
@@ -149,6 +151,7 @@ function home(fromPop) {
 
 /* ---------- ĆWICZ ---------- */
 let onlyUnknown = false;
+let SES_BACK = 'practice';
 function practiceMenu() {
   setView('practiceMenu', true);
   let h = '<div class="topbar"><button class="x" onclick="home()" aria-label="Wróć">‹</button><h1 class="grow">📚 Ćwicz</h1></div>';
@@ -167,9 +170,11 @@ function practiceMenu() {
   app().innerHTML = h;
 }
 function startPractice(kind, id) {
+  SES_BACK = 'practice';
   let qs, title;
   if (kind === 'test') { const t = TESTS.find(x => x.id === id); qs = t.questions; title = t.short; }
   else if (kind === 'topic') { qs = shuffle(ALLQ.filter(q => q.topics.includes(id))); title = TOPIC[id]; }
+  else if (kind === 'changes') { qs = ALLQ.filter(q => q.change); title = 'Co nowego od 1.12.2026'; SES_BACK = 'news'; }
   else { qs = shuffle(ALLQ.filter(q => !q.open)).slice(0, 15); title = 'Losowo'; }
   if (onlyUnknown) { const f = qs.filter(q => !isMastered(q.id) && (gradable(q) || q.open)); if (f.length) qs = kind === 'random' ? shuffle(ALLQ.filter(q => !q.open && gradable(q) && !isMastered(q.id))).slice(0, 15) : f; }
   SES = { mode: 'practice', title, list: qs.map(q => q.id), idx: 0, combo: 0, maxCombo: 0, xp: 0, ok: 0, bad: 0, answered: false };
@@ -290,6 +295,7 @@ function sessionDone() {
     + '<p><span class="stat xp">⚡ +' + SES.xp + ' XP</span> <span class="stat combo">🔥 najlepsze combo ' + SES.maxCombo + '</span></p>'
     + (SES.bad ? '<p class="small">Błędne pytania czekają w „Powtórce błędów”.</p>' : '') + '</div>'
     + (SES.bad ? '<button class="btn red" onclick="startReview()">🔁 Powtórz błędy</button>' : '')
+    + (SES_BACK === 'news' ? '<button class="btn orange" data-testid="back-news" onclick="newsMode()">🆕 Wróć do „Co nowego od 1.12.2026”</button>' : '')
     + '<button class="btn" data-testid="home" onclick="home()">Na start</button>';
 }
 
@@ -389,6 +395,71 @@ function finishExam(timeout) {
   h += '</div><button class="btn" onclick="home()">Na start</button>';
   app().innerHTML = h;
   window.scrollTo(0, 0);
+}
+
+
+/* ---------- CO NOWEGO OD 1.12.2026 ---------- */
+let NEWS_FILTER = 'all';
+const NEWS_LAB = {
+  diff: ['wt', '⚠️ Od 1.12.2026 jest inaczej'],
+  same: ['wtsame', '✅ Od 1.12.2026 odpowiedź bez zmian'],
+  law: ['law', '📜 Zmiana prawa po dacie testu'],
+};
+function olympiadAnswer(q) {
+  if (q.open) return '📝 ' + q.modelAnswer;
+  if (!q.correct.length) return '— ' + q.answerLabel;
+  return q.correct.map(c => c + ') ' + q.opts[c]).join('<br>lub ');
+}
+function newsMode(filter) {
+  setView('news', true);
+  if (filter) NEWS_FILTER = filter;
+  const all = ALLQ.filter(q => q.change);
+  const wt = all.filter(q => q.change.section === 'wt');
+  const law = all.filter(q => q.change.section === 'law');
+  const wtDiff = wt.filter(q => q.change.kind === 'diff');
+  let h = '<div class="topbar"><button class="x" data-testid="news-back" onclick="home()" aria-label="Wróć">‹</button><h1 class="grow">🆕 Co nowego od 1.12.2026</h1></div>';
+  h += '<div class="card explain" data-testid="news-explainer">'
+     + '<p><b>W czwartek (17.12.2026, etap okręgowy VI edycji) odpowiedzi liczy się według prawa z 1.09.2026.</b> Regulamin olimpiady (edycje 6–10) mówi: „Testy wiedzy oraz zadania praktyczne są przygotowywane zgodnie z aktualnym stanem prawnym literatury, obowiązującym na dzień 1 września roku, w którym odbywa się dana edycja Olimpiady” (Regulamin OOWPIB, edycje 6–10). Dlatego obowiązują <b>stare warunki techniczne</b> (Dz.U. 2022 poz. 1225).</p>'
+     + '<p>Nowe warunki techniczne (Dz.U. 2026 poz. 1579) działają od 1.12.2026. Warto wiedzieć, co się zmieniło, ale <b>na olimpiadzie odpowiadaj według starych WT</b>.</p>'
+     + '<p class="small muted">Poniżej każde pytanie z uwagą o nowych WT albo o zmianie prawa po dacie testu. Treść uwag jest przepisana dosłownie z opracowanych testów (PDF).</p></div>';
+  h += '<button class="btn orange" data-testid="news-practice" onclick="startPractice(\'changes\')">🏋️ Ćwicz te pytania (' + all.length + ')</button>';
+  h += '<div class="filters">'
+     + '<span class="pill' + (NEWS_FILTER === 'all' ? ' on' : '') + '" data-testid="filter-all" onclick="newsMode(\'all\')">Wszystkie (' + all.length + ')</span>'
+     + '<span class="pill' + (NEWS_FILTER === 'wt' ? ' on' : '') + '" data-testid="filter-wt" onclick="newsMode(\'wt\')">Nowe WT od 1.12.2026 (' + wt.length + ')</span>'
+     + '<span class="pill' + (NEWS_FILTER === 'law' ? ' on' : '') + '" data-testid="filter-law" onclick="newsMode(\'law\')">Zmiany prawa po dacie testu (' + law.length + ')</span></div>';
+  const item = q => {
+    const c = q.change, lab = NEWS_LAB[c.kind];
+    let x = '<div class="card newsq" data-testid="news-item" data-qid="' + q.id + '" data-section="' + c.section + '" data-kind="' + c.kind + '">'
+      + '<div class="tag">' + testOf(q).short + ', pytanie ' + q.n + '</div>'
+      + '<div>' + (q.confidence !== 'wysoka' ? '<span class="badge doubt" data-testid="badge-doubt">❓ Pytanie wątpliwe (pewność: ' + q.confidence + ')</span>' : '') + '<span class="badge ' + lab[0] + '" data-testid="news-label">' + lab[1] + '</span></div>'
+      + '<div class="question" style="font-size:16px" data-testid="news-q">' + q.q + '</div>';
+    if (!q.open) for (const L of Object.keys(q.opts)) x += '<div class="miniopt' + (q.correct.includes(L) ? ' ok' : '') + '"><b>' + L + '.</b> ' + q.opts[L] + '</div>';
+    x += '<div class="ansbox" data-testid="news-olympiad"><b>✅ Na olimpiadzie (według starych WT, prawo z 1.09.2026) liczy się:</b><br>' + olympiadAnswer(q) + '</div>';
+    if (c.kind === 'same') x += '<div class="status same" data-testid="news-status">✅ Według nowych WT odpowiedź bez zmian.</div>';
+    if (c.kind === 'diff') x += '<div class="status diff" data-testid="news-status">⚠️ Od 1.12.2026 jest inaczej – przeczytaj uwagę poniżej. Na olimpiadzie zaznacz odpowiedź według starych WT.</div>';
+    x += '<div class="note ' + (c.kind === 'diff' ? 'wt' : c.kind === 'same' ? 'wtsame' : 'law') + '" data-testid="news-change"><b>' + (c.section === 'law' ? 'Zmiana prawa:' : 'Co mówią nowe WT:') + '</b> ' + c.text + '</div>';
+    x += '<p class="small" data-testid="news-basis"><b>Podstawa prawna:</b> ' + q.basis + '</p>';
+    if (q.confidence !== 'wysoka') x += '<div class="note" data-testid="note-doubt"><b>Pewność: ' + q.confidence + '.</b> ' + q.note + '</div>';
+    if (q.why) x += '<details><summary>Dlaczego taka odpowiedź?</summary><p class="small">' + q.why + '</p></details>';
+    return x + '</div>';
+  };
+  const section = (list) => {
+    let x = '';
+    for (const t of TESTS) { const l = list.filter(q => q.test === t.id); if (l.length) { x += '<div class="small muted" style="margin:8px 2px 0;font-weight:700">' + t.short + '</div>' + l.map(item).join(''); } }
+    return x;
+  };
+  if (NEWS_FILTER !== 'law') {
+    const same = wt.length - wtDiff.length;
+    h += '<h2 data-testid="sec-wt">📐 Nowe warunki techniczne od 1.12.2026 (' + wt.length + ' pytań)</h2>';
+    h += '<p class="small">Od 1.12.2026 jest inaczej: <b>' + wtDiff.length + '</b> ' + plural(wtDiff.length, 'pytanie', 'pytania', 'pytań') + '. Według nowych WT odpowiedź bez zmian: <b>' + same + '</b>. Tak wynika z uwag przy pytaniach.</p>';
+    h += section(wt);
+  }
+  if (NEWS_FILTER !== 'wt') {
+    h += '<h2 data-testid="sec-law">📜 Zmiany prawa po dacie testu (' + law.length + ' pytań)</h2>';
+    h += section(law);
+  }
+  h += '<button class="btn orange" onclick="startPractice(\'changes\')">🏋️ Ćwicz te pytania (' + all.length + ')</button><button class="btn" onclick="home()">Na start</button>';
+  app().innerHTML = h;
 }
 
 /* ---------- FISZKI ---------- */

@@ -229,6 +229,46 @@ const num = s => parseInt(String(s).replace(/[^0-9]/g, ''), 10);
   check('Egzamin na czas: wynik 1/3, nieodpowiedziane = „brak odpowiedzi”', (await txt(p2, '[data-testid=exam-score]')) === '1/3' && (await txt(p2, '[data-testid=exam-review]')).includes('brak odpowiedzi'));
   await p2.screenshot({ path: SHOTS + '08_egzamin_koniec_czasu.png', fullPage: false });
 
+
+  // --- CO NOWEGO OD 1.12.2026
+  await p.goto(BASE); await p.waitForSelector('[data-testid=btn-practice]');
+  await p.evaluate(() => localStorage.removeItem('oowpib-v1')); await p.reload(); await p.waitForSelector('[data-testid=btn-practice]');
+  const chg = Object.values(Q).filter(q => q.change);
+  const wtN = chg.filter(q => q.change.section === 'wt').length, lawN = chg.filter(q => q.change.section === 'law').length;
+  check('Start: kafelek „Co nowego od 1.12.2026” widoczny', await p.locator('[data-testid=btn-newwt]').isVisible() && (await txt(p, '[data-testid=btn-newwt]')).includes('Co nowego od 1.12.2026'));
+  await p.click('[data-testid=btn-newwt]');
+  const items = await p.$$eval('[data-testid=news-item]', els => els.map(e => ({ id: e.dataset.qid, section: e.dataset.section, kind: e.dataset.kind, q: e.querySelector('[data-testid=news-q]').innerHTML, ch: e.querySelector('[data-testid=news-change]').innerHTML.replace(/^<b>[^<]*<\/b>\s*/, ''), basis: e.querySelector('[data-testid=news-basis]').innerHTML.replace(/^<b>[^<]*<\/b>\s*/, ''), oly: e.querySelector('[data-testid=news-olympiad]').textContent, status: (e.querySelector('[data-testid=news-status]') || {}).textContent || '' })));
+  check('Co nowego: liczba pytań = liczba pytań z uwagą o nowych WT / zmianie prawa (' + chg.length + ')', items.length === chg.length, 'widoczne=' + items.length);
+  check('Co nowego: ' + wtN + ' pytań o nowe WT, ' + lawN + ' o zmiany prawa po dacie testu', items.filter(i => i.section === 'wt').length === wtN && items.filter(i => i.section === 'law').length === lawN);
+  check('Co nowego: te same pytania co w danych', items.map(i => i.id).sort().join() === chg.map(q => q.id).sort().join());
+  const bad = items.filter(i => { const q = Q[i.id]; return i.q !== q.q || i.ch !== q.change.text || i.basis !== q.basis || i.kind !== q.change.kind || !q.correct.every(c => i.oly.includes(c + ') ' + q.opts[c].replace(/<[^>]+>/g, ''))) || (q.change.kind === 'same') !== i.status.includes('bez zmian') || (q.change.kind === 'diff') !== i.status.includes('inaczej'); });
+  check('Co nowego: pytanie, uwaga i podstawa prawna dosłownie jak w danych; odpowiedź olimpijska i status zgodne', bad.length === 0, bad.map(b => b.id).join(','));
+  const ex = await txt(p, '[data-testid=news-explainer]');
+  check('Co nowego: wyjaśnienie (stan prawny 1.09.2026, § 25, stare WT, nowe WT od 1.12.2026)', ['1.09.2026', '„Testy wiedzy oraz zadania praktyczne są przygotowywane zgodnie z aktualnym stanem prawnym literatury, obowiązującym na dzień 1 września roku, w którym odbywa się dana edycja Olimpiady”', 'Regulamin OOWPIB, edycje 6–10', 'Dz.U. 2022 poz. 1225', 'Dz.U. 2026 poz. 1579', '1.12.2026'].every(x => ex.includes(x)));
+  await p.screenshot({ path: SHOTS + '09_co_nowego.png', fullPage: false });
+  await p.click('[data-testid=filter-law]');
+  check('Co nowego: filtr „Zmiany prawa” pokazuje tylko te pytania', await p.locator('[data-testid=news-item]').count() === lawN && await p.locator('[data-testid=sec-wt]').count() === 0);
+  await p.click('[data-testid=filter-wt]');
+  check('Co nowego: filtr „Nowe WT” pokazuje tylko te pytania', await p.locator('[data-testid=news-item]').count() === wtN && await p.locator('[data-testid=sec-law]').count() === 0);
+  await p.click('[data-testid=filter-all]');
+  check('Co nowego: brak poziomego przewijania', (await p.evaluate(() => document.documentElement.scrollWidth)) <= 390);
+  await p.click('[data-testid=news-practice]');
+  check('Co nowego: ćwiczenie tylko tych pytań (' + chg.length + ')', (await txt(p, '[data-testid=qcounter]')).includes('/ ' + chg.length) && !!Q[await qid(p)].change);
+  let seen = new Set(), wrongDone = false, okN = 0;
+  for (let i = 0; i < chg.length; i++) {
+    const id = await qid(p); seen.add(id);
+    if (!wrongDone && !Q[id].open && Q[id].correct.length) { await answerWrong(p); wrongDone = true; check('Co nowego: ćwiczenie – zła odpowiedź daje czerwony feedback', (await p.getAttribute('[data-testid=feedback]', 'data-result')) === 'bad'); }
+    else { await answerCorrect(p); if (!Q[id].open && Q[id].correct.length) okN++; }
+    await p.click('[data-testid=next]');
+  }
+  check('Co nowego: ćwiczenie obejmuje każde z tych pytań raz', seen.size === chg.length && [...seen].every(id => Q[id].change));
+  check('Co nowego: podsumowanie ćwiczenia', await p.locator('[data-testid=session-done]').count() === 1, await txt(p, '[data-testid=session-score]'));
+  check('Co nowego: błędne pytanie trafiło do powtórki', await p.locator('text=Powtórz błędy').count() === 1);
+  await p.click('[data-testid=back-news]');
+  check('Co nowego: powrót do listy zmian', await p.locator('[data-testid=news-explainer]').count() === 1);
+  await p.goBack();
+  check('Co nowego: przycisk wstecz telefonu wraca na start', await p.locator('[data-testid=btn-newwt]').count() === 1);
+
   check('Brak błędów w konsoli', errors.length === 0, errors.join(' | '));
   await browser.close();
   const failed = results.filter(r => !r.ok);
